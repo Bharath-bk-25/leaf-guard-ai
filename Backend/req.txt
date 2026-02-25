@@ -1,0 +1,1 @@
+fastapi uvicorn tensorflow python-multipart numpy pillow
