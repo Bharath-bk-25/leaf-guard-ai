@@ -5,6 +5,7 @@ from PIL import Image
 import io
 import uuid
 import os
+from pathlib import Path
 import uvicorn
 app = FastAPI()
 
@@ -20,7 +21,7 @@ app.add_middleware(
 # -----------------------------
 # Load your trained model
 # -----------------------------
-MODEL_PATH = "Backend/coconut_leaf_model_balanced.keras"
+MODEL_PATH = Path(__file__).resolve().parent / "coconut_leaf_model_balanced.keras"
 
 print("Loading model...")
 model = tf.keras.models.load_model(MODEL_PATH)
@@ -110,4 +111,11 @@ def get_result(task_id: str):
         "advice": advice
     }
 
-uvicorn.run(app, port=8000)
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "leafguard-ai" / "dist"
+if FRONTEND_DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
