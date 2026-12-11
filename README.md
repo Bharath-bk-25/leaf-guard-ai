@@ -1,27 +1,20 @@
----
-title: Leaf Guard AI
-sdk: docker
-app_port: 7860
----
-
 # Leaf Guard AI
 
-Leaf Guard AI is a React/Vite frontend with a FastAPI service that classifies
-coconut leaf images using the included TensorFlow model.
+Leaf Guard AI uses a React/Vite frontend and a Gradio app for coconut leaf
+detection.
 
-## Deploy to Hugging Face Spaces
+## Deploy the frontend to Vercel
 
-1. Create a new Space and select **Docker** as its SDK.
-2. Push this repository's `main` branch to the Space's Git repository.
-3. Wait for the Docker build to finish. The API loads the model during startup,
-   which may take a few minutes.
-4. Open the Space URL; the frontend and `/api` endpoints are served from the
-   same origin.
+1. Import this GitHub repository into Vercel.
+2. Set the project root directory to `leafguard-ai`.
+3. Add the build-time environment variable
+   `VITE_API_URL=https://bharath066-leaf-analyzer.hf.space`.
+4. Deploy the project.
 
-The Space uses port `7860`. For local development, run the API from `Backend`
-with `uvicorn app:app --reload --port 8000`, then run the frontend from
-`leafguard-ai` with `npm ci` and `npm run dev`. The Vite development server
-proxies `/api` requests to the local API.
+The existing Hugging Face Gradio Space must have
+`coconut_leaf_model_balanced.keras` in its repository root. Set
+`VITE_API_URL` to the Space's app URL if it differs from the default. The
+frontend calls the Space's `predict` API endpoint.
 
-The frontend can also target a separately hosted API by setting
-`VITE_API_URL` to that API's base URL at build time.
+For local development, run `npm ci` and `npm run dev` from `leafguard-ai`. The
+frontend uses the existing Gradio Space by default.

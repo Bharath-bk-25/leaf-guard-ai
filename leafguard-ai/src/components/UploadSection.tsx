@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import AnimatedBackground from "./AnimatedBackground";
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ?? "https://bharath066-leaf-analyzer.hf.space"
+).replace(/\/$/, "");
 
 type ResultType = 'healthy' | 'yellowing' | 'whitefly' | null;
 
@@ -21,8 +23,17 @@ interface DetectionResult {
   };
 }
 
-const getResultData = (leafType: string, disease_impact: number, advice: { english: string; tamil: string }): DetectionResult => {
-  const type = leafType.toLowerCase() as ResultType;
+interface GradioPrediction {
+  "🍃 Prediction": string;
+  "📊 Confidence": string;
+}
+
+const getResultData = (leafType: string, disease_impact: number, advice?: DetectionResult["advice"]): DetectionResult => {
+  const normalizedType = leafType.toLowerCase();
+  if (normalizedType !== "healthy" && normalizedType !== "yellowing" && normalizedType !== "whitefly") {
+    throw new Error("The Hugging Face Space returned an unknown leaf type");
+  }
+  const type: ResultType = normalizedType;
   
   const descriptions: Record<string, string> = {
     healthy: "The coconut leaf appears healthy with no visible signs of disease or pest infestation. The leaf shows good coloration and structure.",
@@ -59,6 +70,59 @@ const getResultData = (leafType: string, disease_impact: number, advice: { engli
     description: descriptions[type || 'healthy'],
     precautions: precautionsMap[type || 'healthy'],
     advice
+  };
+};
+
+const analyzeWithGradio = async (imageData: string): Promise<GradioPrediction> => {
+  const submitResponse = await fetch(`${API_BASE_URL}/call/predict`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: [imageData] }),
+  });
+
+  if (!submitResponse.ok) {
+    throw new Error("Failed to submit the image to the Hugging Face Space");
+  }
+
+  const submission: unknown = await submitResponse.json();
+  if (
+    typeof submission !== "object" ||
+    submission === null ||
+    !("event_id" in submission) ||
+    typeof submission.event_id !== "string"
+  ) {
+    throw new Error("The Hugging Face Space returned an invalid response");
+  }
+
+  const resultResponse = await fetch(
+    `${API_BASE_URL}/call/predict/${encodeURIComponent(submission.event_id)}`,
+  );
+  if (!resultResponse.ok) {
+    throw new Error("Failed to retrieve the analysis from the Hugging Face Space");
+  }
+
+  const resultText = await resultResponse.text();
+  const dataLine = resultText.split(/\r?\n/).filter((line) => line.startsWith("data: ")).pop();
+  if (!dataLine) {
+    throw new Error("The Hugging Face Space did not return an analysis result");
+  }
+
+  const output: unknown = JSON.parse(dataLine.slice("data: ".length));
+  const prediction = Array.isArray(output) ? output[0] : null;
+  if (
+    typeof prediction !== "object" ||
+    prediction === null ||
+    !("🍃 Prediction" in prediction) ||
+    typeof prediction["🍃 Prediction"] !== "string" ||
+    !("📊 Confidence" in prediction) ||
+    typeof prediction["📊 Confidence"] !== "string"
+  ) {
+    throw new Error("The Hugging Face Space returned an unexpected analysis result");
+  }
+
+  return {
+    "🍃 Prediction": prediction["🍃 Prediction"],
+    "📊 Confidence": prediction["📊 Confidence"],
   };
 };
 
@@ -108,45 +172,20 @@ const UploadSection = () => {
   };
 
   const analyzeImage = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || !selectedImage) return;
     
     setIsAnalyzing(true);
     
     try {
-      // Step 1: Upload image to /api/detect
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      
-      const detectResponse = await fetch(`${API_BASE_URL}/api/detect`, {
-        method: 'POST',
-        body: formData,
-      });
-      
-      if (!detectResponse.ok) {
-        throw new Error('Failed to upload image for analysis');
+      const resultData = await analyzeWithGradio(selectedImage);
+      const confidence = Number.parseFloat(resultData["📊 Confidence"].replace("%", ""));
+      if (!Number.isFinite(confidence)) {
+        throw new Error("The Hugging Face Space returned an invalid confidence score");
       }
-      
-      const detectData = await detectResponse.json();
-      const taskId = detectData.task_id;
-      
-      // Step 2: Get result from /api/result/{task_id}
-      const resultResponse = await fetch(`${API_BASE_URL}/api/result/${taskId}`);
-      
-      if (!resultResponse.ok) {
-        throw new Error('Failed to get analysis result');
-      }
-      
-      const resultData = await resultResponse.json();
-      
-      if (resultData.error) {
-        throw new Error(resultData.error);
-      }
-      
-      // Map backend response to frontend format
+
       const detectionResult = getResultData(
-        resultData.leaf_type,
-        resultData.disease_impact,
-        resultData.advice
+        resultData["🍃 Prediction"],
+        confidence,
       );
       
       setResult(detectionResult);
